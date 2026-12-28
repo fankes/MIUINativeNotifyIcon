@@ -38,7 +38,6 @@ import androidx.core.graphics.scale
 import com.fankes.miui.notify.utils.factory.safeOf
 import com.fankes.miui.notify.utils.factory.safeOfFalse
 import java.util.WeakHashMap
-import kotlin.math.abs
 
 /**
  * 这是一个从 AOSP 源码中分离出来的功能
@@ -113,7 +112,7 @@ object ContrastBitmapTool {
     }
 
     /**
-     * 判断 [Drawable] 是否为灰度位图
+     * 判断 [Drawable] 是否为可按 Alpha 蒙版着色的灰度图标
      * @param drawable 要判断的 [Drawable]
      * @return [Boolean] 是否灰度
      */
@@ -133,7 +132,7 @@ object ContrastBitmapTool {
     }
 
     /**
-     * 判断 [Bitmap] 是否为灰度位图
+     * 判断 [Bitmap] 是否为可按 Alpha 蒙版着色的灰度图标
      * @param bitmap 要判断的位图
      * @return [Boolean] 是否灰度
      */
@@ -167,22 +166,24 @@ object ContrastBitmapTool {
         val size = height * width
         ensureBufferSize(size)
         sampledBitmap.getPixels(tempBuffer, 0, width, 0, 0, width, height)
-        for (i in 0 until size)
-            if (isGrayscaleColor(tempBuffer[i]).not()) return false
-        return true
-    }
-
-    /**
-     * 提纯 [Bitmap] 颜色判断灰度
-     * @param color 颜色
-     * @return [Boolean] 是否灰度
-     */
-    private fun isGrayscaleColor(color: Int): Boolean {
-        if (color shr 24 and 255 < 50) return true
-        val r = color shr 16 and 255
-        val g = color shr 8 and 255
-        val b = color and 255
-        return !(abs(r - g) >= 20 || abs(r - b) >= 20 || abs(g - b) >= 20)
+        var hasTransparentPixels = false
+        var minChannel = 255
+        var maxChannel = 0
+        for (i in 0 until size) {
+            val color = tempBuffer[i]
+            if (color ushr 24 < 50) {
+                hasTransparentPixels = true
+                continue
+            }
+            val r = color shr 16 and 255
+            val g = color shr 8 and 255
+            val b = color and 255
+            minChannel = minOf(minChannel, minOf(r, g, b))
+            maxChannel = maxOf(maxChannel, maxOf(r, g, b))
+            // 着色只保留 Alpha，带底色的黑白图即使有透明圆角也会丢失内部图案
+            if (maxChannel - minChannel >= 20) return false
+        }
+        return hasTransparentPixels && maxChannel >= minChannel
     }
 
     /**
