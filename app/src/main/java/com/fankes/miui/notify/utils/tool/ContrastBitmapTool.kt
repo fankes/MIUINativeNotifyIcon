@@ -167,23 +167,37 @@ object ContrastBitmapTool {
         ensureBufferSize(size)
         sampledBitmap.getPixels(tempBuffer, 0, width, 0, 0, width, height)
         var hasTransparentPixels = false
+        var maxAlpha = 0
         var minChannel = 255
         var maxChannel = 0
         for (i in 0 until size) {
             val color = tempBuffer[i]
-            if (color ushr 24 < 50) {
+            val alpha = color ushr 24
+            if (alpha < 50) {
                 hasTransparentPixels = true
                 continue
             }
             val r = color shr 16 and 255
             val g = color shr 8 and 255
             val b = color and 255
-            minChannel = minOf(minChannel, minOf(r, g, b))
-            maxChannel = maxOf(maxChannel, maxOf(r, g, b))
-            // 着色只保留 Alpha，带底色的黑白图即使有透明圆角也会丢失内部图案
-            if (maxChannel - minChannel >= 20) return false
+            val minimum = minOf(r, g, b)
+            val maximum = maxOf(r, g, b)
+            // 矢量缓存与目标画布的预乘舍入误差会在回读半透明像素时被放大
+            val roundingTolerance = if (alpha == 255) 0 else (510 + alpha - 1) / alpha
+            if (maximum - minimum >= 20 + roundingTolerance) return false
+            // 只比较最不透明的前景，避免阴影影响；带底色黑白图的内部明暗仍会被拒绝
+            if (alpha > maxAlpha) {
+                maxAlpha = alpha
+                minChannel = minimum
+                maxChannel = maximum
+            } else if (alpha == maxAlpha) {
+                minChannel = minOf(minChannel, minimum)
+                maxChannel = maxOf(maxChannel, maximum)
+            }
         }
-        return hasTransparentPixels && maxChannel >= minChannel
+        if (maxAlpha == 0 || hasTransparentPixels.not()) return false
+        val roundingTolerance = if (maxAlpha == 255) 0 else (510 + maxAlpha - 1) / maxAlpha
+        return maxChannel - minChannel < 20 + roundingTolerance
     }
 
     /**
