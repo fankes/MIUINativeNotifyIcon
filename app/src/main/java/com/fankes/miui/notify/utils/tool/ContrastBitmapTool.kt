@@ -170,6 +170,10 @@ object ContrastBitmapTool {
         var maxAlpha = 0
         var minChannel = 255
         var maxChannel = 0
+        var left = width
+        var top = height
+        var right = -1
+        var bottom = -1
         for (i in 0 until size) {
             val color = tempBuffer[i]
             val alpha = color ushr 24
@@ -185,7 +189,12 @@ object ContrastBitmapTool {
             // 矢量缓存与目标画布的预乘舍入误差会在回读半透明像素时被放大
             val roundingTolerance = if (alpha == 255) 0 else (510 + alpha - 1) / alpha
             if (maximum - minimum >= 20 + roundingTolerance) return false
-            // 只比较最不透明的前景，避免阴影影响；带底色黑白图的内部明暗仍会被拒绝
+            if (alpha == 255) {
+                left = minOf(left, i % width)
+                top = minOf(top, i / width)
+                right = maxOf(right, i % width)
+                bottom = maxOf(bottom, i / width)
+            }
             if (alpha > maxAlpha) {
                 maxAlpha = alpha
                 minChannel = minimum
@@ -196,8 +205,32 @@ object ContrastBitmapTool {
             }
         }
         if (maxAlpha == 0 || hasTransparentPixels.not()) return false
-        val roundingTolerance = if (maxAlpha == 255) 0 else (510 + maxAlpha - 1) / maxAlpha
-        return maxChannel - minChannel < 20 + roundingTolerance
+        // 只有不透明直角底板才检查内部明暗，透明轮廓中的灰度阴影允许统一着色
+        if (maxAlpha == 255 && maxChannel - minChannel >= 20) {
+            fun isSolidBackground(horizontalY: Int, verticalX: Int): Boolean {
+                var minimum = 255
+                var maximum = 0
+                for (x in left..right) {
+                    val color = tempBuffer[horizontalY * width + x]
+                    if (color ushr 24 != 255) return false
+                    minimum = minOf(minimum, color shr 16 and 255, color shr 8 and 255, color and 255)
+                    maximum = maxOf(maximum, color shr 16 and 255, color shr 8 and 255, color and 255)
+                    if (maximum - minimum >= 20) return false
+                }
+                for (y in top..bottom) {
+                    val color = tempBuffer[y * width + verticalX]
+                    if (color ushr 24 != 255) return false
+                    minimum = minOf(minimum, color shr 16 and 255, color shr 8 and 255, color and 255)
+                    maximum = maxOf(maximum, color shr 16 and 255, color shr 8 and 255, color and 255)
+                    if (maximum - minimum >= 20) return false
+                }
+                return maxOf(maxChannel - minimum, maximum - minChannel) >= 20
+            }
+            if (isSolidBackground(top, left) || isSolidBackground(top, right) ||
+                isSolidBackground(bottom, left) || isSolidBackground(bottom, right)
+            ) return false
+        }
+        return true
     }
 
     /**
